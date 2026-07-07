@@ -47,6 +47,7 @@
 									<listOptionValue builtIn="false" value="&quot;${workspace_loc:/${ProjName}/appdriver/crc16/Inc}&quot;"/>
 									<listOptionValue builtIn="false" value="&quot;${workspace_loc:/${ProjName}/appdriver/flash/Inc}&quot;"/>
 									<listOptionValue builtIn="false" value="&quot;${workspace_loc:/${ProjName}/appdriver/rs485/Inc}&quot;"/>
+									<listOptionValue builtIn="false" value="&quot;${workspace_loc:/${ProjName}/appdriver/satcom/Inc}&quot;"/>
 									<listOptionValue builtIn="false" value="&quot;${workspace_loc:/${ProjName}/crc16/Inc}&quot;"/>
 									<listOptionValue builtIn="false" value="&quot;${workspace_loc:/${ProjName}/rs485/Inc}&quot;"/>
 									<listOptionValue builtIn="false" value="../Core/Inc"/>
@@ -81,9 +82,10 @@
 					</folderInfo>
 					<sourceEntries>
 						<entry flags="VALUE_WORKSPACE_PATH|RESOLVED" kind="sourcePath" name="appdriver/rs485"/>
-						<entry excluding="rs485|flash|crc16" flags="VALUE_WORKSPACE_PATH|RESOLVED" kind="sourcePath" name="appdriver"/>
+						<entry excluding="rs485|flash|crc16|satcom" flags="VALUE_WORKSPACE_PATH|RESOLVED" kind="sourcePath" name="appdriver"/>
 						<entry flags="VALUE_WORKSPACE_PATH|RESOLVED" kind="sourcePath" name="appdriver/flash"/>
 						<entry flags="VALUE_WORKSPACE_PATH|RESOLVED" kind="sourcePath" name="appdriver/crc16"/>
+						<entry flags="VALUE_WORKSPACE_PATH|RESOLVED" kind="sourcePath" name="appdriver/satcom"/>
 						<entry flags="VALUE_WORKSPACE_PATH|RESOLVED" kind="sourcePath" name="Core"/>
 						<entry flags="VALUE_WORKSPACE_PATH|RESOLVED" kind="sourcePath" name="Drivers"/>
 					</sourceEntries>
@@ -159,9 +161,10 @@
 					</folderInfo>
 					<sourceEntries>
 						<entry flags="VALUE_WORKSPACE_PATH|RESOLVED" kind="sourcePath" name="appdriver/rs485"/>
-						<entry excluding="rs485|flash|crc16" flags="VALUE_WORKSPACE_PATH|RESOLVED" kind="sourcePath" name="appdriver"/>
+						<entry excluding="rs485|flash|crc16|satcom" flags="VALUE_WORKSPACE_PATH|RESOLVED" kind="sourcePath" name="appdriver"/>
 						<entry flags="VALUE_WORKSPACE_PATH|RESOLVED" kind="sourcePath" name="appdriver/flash"/>
 						<entry flags="VALUE_WORKSPACE_PATH|RESOLVED" kind="sourcePath" name="appdriver/crc16"/>
+						<entry flags="VALUE_WORKSPACE_PATH|RESOLVED" kind="sourcePath" name="appdriver/satcom"/>
 						<entry flags="VALUE_WORKSPACE_PATH|RESOLVED" kind="sourcePath" name="Core"/>
 						<entry flags="VALUE_WORKSPACE_PATH|RESOLVED" kind="sourcePath" name="Drivers"/>
 					</sourceEntries>
