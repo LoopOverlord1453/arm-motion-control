@@ -17,164 +17,156 @@ static void satcom_handle_chunk_query(const struct satcom_frame *satcom);
  * satcom_parser
  *
  * Sabit boyutlu header (SOF, Header ID, Device ID, Message Type, Command ID,
- * Process Type, Data Length ve aralarindaki delimiter byte'lari) byte-index
- * bazli bir state machine (switch(indx)) ile dogrulanir - RS485 parser'daki
- * (rs485_format_control) yaklasimla ayni mantik.
+ * Process Type, Data Length ve aralarindaki delimiter byte'lari) dogrusal
+ * (switch/state-machine yerine) if/else guard-clause zinciri ile alan alan
+ * dogrulanir: her satir "gecersizse hata dondur" seklinde erken cikar, bu
+ * yuzden ayri bir else govdesine ihtiyac yoktur - dongu/indx ilerletme
+ * mantigina da gerek kalmaz (onceki state machine'deki ++indx unutma /
+ * kayma bug'larinin kok nedeni de buydu).
+ *
+ * Alanlar once yerel "rx_packet" nesnesine yazilir; SOF..CRC tamamen
+ * dogrulanmadan CAGIRANIN struct'ina (*satcom) HICBIR SEY yazilmaz. Boylece
+ * yarim/gecersiz bir paket asla *satcom icine sizmaz - sadece basarili
+ * (SATCOM_PARSER_OK) durumda tek seferde depolanir.
  *
  * Payload degisken uzunlukta oldugu icin (data_length'e bagli) header
- * dogrulandiktan sonra byte-byte switch yerine tek seferde blok halinde
- * kopyalanir ve CRC kontrolu yapilir.
+ * dogrulandiktan sonra tek seferde blok halinde kopyalanir ve CRC kontrolu
+ * yapilir; mevcut crc_16() (appdriver/crc16) reuse edilir.
  *
- * NOT: Orijinal taslakta MSG_TYPE'dan (idx6) sonra CMD_ID'ye (idx10) kadar
- * 3 delimiter (idx7,8,9) olacak sekilde bir index kaymasi/duplikasyon vardi
- * ve idx7'de hic case olmadigi icin sonsuz donguye giriyordu (case4'te de
- * ++indx eksikti). Burada her alan arasinda TEK delimiter olacak sekilde
- * (SOF,HEADER,DELIM,DEVICE_ID,DELIM,MSG_TYPE,DELIM,CMD_ID,DELIM,PROCESS_TYPE,
- * DELIM,DATA_LENGTH,PAYLOAD,CRC) duzeltildi. Gercek protokol byte offsetleri
- * bununla uyusmuyorsa satcom.h'deki *_Pos define'larini guncellemeniz yeterli.
+ * NOT: Alanlar arasinda TEK delimiter oldugu varsayildi (SOF,HEADER,DELIM,
+ * DEVICE_ID,DELIM,MSG_TYPE,DELIM,CMD_ID,DELIM,PROCESS_TYPE,DELIM,
+ * DATA_LENGTH,PAYLOAD,CRC). Gercek protokol byte offsetleri bununla
+ * uyusmuyorsa satcom.h'deki *_Pos define'larini guncellemeniz yeterli,
+ * asagidaki mantik degismez.
  */
 satcom_status_t satcom_parser(struct satcom_frame *satcom, uint8_t *data_in, uint16_t len)
 {
-	uint16_t indx = 0;
+	struct satcom_frame rx_packet = {0};
+	uint16_t crc_pos;
+	uint16_t crc_calc;
+	uint16_t crc_recv;
 
 	if((satcom == NULL) || (data_in == NULL) || (len < (SATCOM_HEADER_SIZE + SATCOM_CRC_SIZE)))
 	{
 		return SATCOM_PARSER_ERR;
 	}
 
-	while(indx < SATCOM_HEADER_SIZE)
+	if(data_in[SOF_Pos] != SATCOM_PACKET_SOF)
 	{
-		switch(indx)
-		{
-		case SOF_Pos:
-			if(*(data_in+indx) == SATCOM_PACKET_SOF)
-			{
-				++indx;
-				continue;
-			}
-			return SATCOM_PARSER_SOF_ID_ERR;
-
-		case HEADER_ID_Pos:
-			satcom->header_id = (uint16_t)((*(data_in+indx) << 8U) | *(data_in+indx+1));
-
-			if(satcom->header_id == SATCOM_HEADER_ID)
-			{
-				indx += 2U;
-				continue;
-			}
-			return SATCOM_PARSER_HEADER_ID_ERR;
-
-		case DELIM1_Pos:
-		case DELIM2_Pos:
-		case DELIM3_Pos:
-		case DELIM4_Pos:
-		case DELIM5_Pos:
-			if(*(data_in+indx) == SATCOM_PACKET_DELIMITER)
-			{
-				++indx;
-				continue;
-			}
-			return SATCOM_PARSER_DELIMITER_ERR;
-
-		case DEVICE_ID_Pos:
-			if(*(data_in+indx) == SATCOM_DEVICE_ID)
-			{
-				satcom->device_id = *(data_in+indx);
-				++indx;
-				continue;
-			}
-			return SATCOM_PARSER_DEVICE_ID_ERR;
-
-		case MSG_TYPE_Pos:
-			if( (*(data_in+indx) == SATCOM_MESSAGE_TYPE_REQUEST)  ||
-				(*(data_in+indx) == SATCOM_MESSAGE_TYPE_RESPONSE) ||
-				(*(data_in+indx) == SATCOM_MESSAGE_TYPE_ERROR) )
-			{
-				satcom->msg_type = *(data_in+indx);
-				++indx;
-				continue;
-			}
-			return SATCOM_PARSER_MESSAGE_TYPE_ERR;
-
-		case CMD_ID_Pos:
-			if( (*(data_in+indx) == SATCOM_STATUS_CMD_ID) ||
-				(*(data_in+indx) == SATCOM_MODE_CMD_ID) ||
-				(*(data_in+indx) == SATCOM_ALARM_CMD_ID) ||
-				(*(data_in+indx) == SATCOM_BEAM_COUNTER_CMD_ID) ||
-				(*(data_in+indx) == SATCOM_BEAM_STATE_CMD_ID) ||
-				(*(data_in+indx) == SATCOM_BEAM_CONFIG_CMD_ID) ||
-				(*(data_in+indx) == SATCOM_BEAM_OFFSET_CMD_ID) ||
-				(*(data_in+indx) == SATCOM_SOFTWARE_VER_NUM_CMD_ID) ||
-				(*(data_in+indx) == SATCOM_BOOTLOADER_START_CMD_ID) ||
-				(*(data_in+indx) == SATCOM_BOOTLOADER_CHUNK_CMD_ID) ||
-				(*(data_in+indx) == SATCOM_BOOTLOADER_CHUNK_QUERY_CMD_ID) ||
-				(*(data_in+indx) == SATCOM_BOOTLOADER_CHUNK_REBOOT_CMD_ID) ||
-				(*(data_in+indx) == SATCOM_BOOTLOADER_SOFT_RESET_CMD_ID) ||
-				(*(data_in+indx) == SATCOM_BOOTLOADER_SET_UNIX_TIME_CMD_ID) ||
-				(*(data_in+indx) == SATCOM_CHANGE_CAN_ID_CMD_ID) ||
-				(*(data_in+indx) == SATCOM_CHANGE_CAN_BAUDRATE_CMD_ID) ||
-				(*(data_in+indx) == SATCOM_CHANGE_SRC_IP_PORT_CMD_ID) ||
-				(*(data_in+indx) == SATCOM_CHANGE_DES_IP_PORT_CMD_ID) )
-			{
-				satcom->cmd_id = *(data_in+indx);
-				++indx;
-				continue;
-			}
-			return SATCOM_PARSER_CMD_ERR;
-
-		case PROCESS_TYPE_Pos:
-			if( (*(data_in+indx) == SATCOM_PROCESS_TYPE_SET_ID) ||
-				(*(data_in+indx) == SATCOM_PROCESS_TYPE_GET_ID) )
-			{
-				satcom->process_type = *(data_in+indx);
-				++indx;
-				continue;
-			}
-			return SATCOM_PARSER_PROCESS_TYPE_ERR;
-
-		case DATA_LENGTH_Pos:
-			satcom->data_length = (uint16_t)((*(data_in+indx) << 8U) | *(data_in+indx+1));
-
-			if( ( (satcom->process_type == SATCOM_PROCESS_TYPE_SET_ID) && (satcom->data_length == 0U) ) ||
-				( (satcom->process_type == SATCOM_PROCESS_TYPE_GET_ID) && (satcom->data_length != 0U) ) )
-			{
-				return SATCOM_PARSER_DATA_LEN_ERR;
-			}
-
-			if(satcom->data_length > SATCOM_MAX_PAYLOAD_SIZE)
-			{
-				return SATCOM_PARSER_DATA_LEN_ERR;
-			}
-
-			indx += 2U;
-			continue;
-
-		default:
-			return SATCOM_PARSER_ERR;
-		}
+		return SATCOM_PARSER_SOF_ID_ERR;
 	}
 
-	/*Toplam paket uzunlugu (header + payload + crc) tam olarak eslesmeli*/
-	if(len != (uint16_t)(SATCOM_HEADER_SIZE + satcom->data_length + SATCOM_CRC_SIZE))
+	rx_packet.header_id = (uint16_t)((data_in[HEADER_ID_Pos] << 8U) | data_in[HEADER_ID_Pos + 1U]);
+	if(rx_packet.header_id != SATCOM_HEADER_ID)
+	{
+		return SATCOM_PARSER_HEADER_ID_ERR;
+	}
+
+	if(data_in[DELIM1_Pos] != SATCOM_PACKET_DELIMITER)
+	{
+		return SATCOM_PARSER_DELIMITER_ERR;
+	}
+
+	if(data_in[DEVICE_ID_Pos] != SATCOM_DEVICE_ID)
+	{
+		return SATCOM_PARSER_DEVICE_ID_ERR;
+	}
+	rx_packet.device_id = data_in[DEVICE_ID_Pos];
+
+	if(data_in[DELIM2_Pos] != SATCOM_PACKET_DELIMITER)
+	{
+		return SATCOM_PARSER_DELIMITER_ERR;
+	}
+
+	if( (data_in[MSG_TYPE_Pos] != SATCOM_MESSAGE_TYPE_REQUEST)  &&
+		(data_in[MSG_TYPE_Pos] != SATCOM_MESSAGE_TYPE_RESPONSE) &&
+		(data_in[MSG_TYPE_Pos] != SATCOM_MESSAGE_TYPE_ERROR) )
+	{
+		return SATCOM_PARSER_MESSAGE_TYPE_ERR;
+	}
+	rx_packet.msg_type = data_in[MSG_TYPE_Pos];
+
+	if(data_in[DELIM3_Pos] != SATCOM_PACKET_DELIMITER)
+	{
+		return SATCOM_PARSER_DELIMITER_ERR;
+	}
+
+	if( (data_in[CMD_ID_Pos] != SATCOM_STATUS_CMD_ID) &&
+		(data_in[CMD_ID_Pos] != SATCOM_MODE_CMD_ID) &&
+		(data_in[CMD_ID_Pos] != SATCOM_ALARM_CMD_ID) &&
+		(data_in[CMD_ID_Pos] != SATCOM_BEAM_COUNTER_CMD_ID) &&
+		(data_in[CMD_ID_Pos] != SATCOM_BEAM_STATE_CMD_ID) &&
+		(data_in[CMD_ID_Pos] != SATCOM_BEAM_CONFIG_CMD_ID) &&
+		(data_in[CMD_ID_Pos] != SATCOM_BEAM_OFFSET_CMD_ID) &&
+		(data_in[CMD_ID_Pos] != SATCOM_SOFTWARE_VER_NUM_CMD_ID) &&
+		(data_in[CMD_ID_Pos] != SATCOM_BOOTLOADER_START_CMD_ID) &&
+		(data_in[CMD_ID_Pos] != SATCOM_BOOTLOADER_CHUNK_CMD_ID) &&
+		(data_in[CMD_ID_Pos] != SATCOM_BOOTLOADER_CHUNK_QUERY_CMD_ID) &&
+		(data_in[CMD_ID_Pos] != SATCOM_BOOTLOADER_CHUNK_REBOOT_CMD_ID) &&
+		(data_in[CMD_ID_Pos] != SATCOM_BOOTLOADER_SOFT_RESET_CMD_ID) &&
+		(data_in[CMD_ID_Pos] != SATCOM_BOOTLOADER_SET_UNIX_TIME_CMD_ID) &&
+		(data_in[CMD_ID_Pos] != SATCOM_CHANGE_CAN_ID_CMD_ID) &&
+		(data_in[CMD_ID_Pos] != SATCOM_CHANGE_CAN_BAUDRATE_CMD_ID) &&
+		(data_in[CMD_ID_Pos] != SATCOM_CHANGE_SRC_IP_PORT_CMD_ID) &&
+		(data_in[CMD_ID_Pos] != SATCOM_CHANGE_DES_IP_PORT_CMD_ID) )
+	{
+		return SATCOM_PARSER_CMD_ERR;
+	}
+	rx_packet.cmd_id = data_in[CMD_ID_Pos];
+
+	if(data_in[DELIM4_Pos] != SATCOM_PACKET_DELIMITER)
+	{
+		return SATCOM_PARSER_DELIMITER_ERR;
+	}
+
+	if( (data_in[PROCESS_TYPE_Pos] != SATCOM_PROCESS_TYPE_SET_ID) &&
+		(data_in[PROCESS_TYPE_Pos] != SATCOM_PROCESS_TYPE_GET_ID) )
+	{
+		return SATCOM_PARSER_PROCESS_TYPE_ERR;
+	}
+	rx_packet.process_type = data_in[PROCESS_TYPE_Pos];
+
+	if(data_in[DELIM5_Pos] != SATCOM_PACKET_DELIMITER)
+	{
+		return SATCOM_PARSER_DELIMITER_ERR;
+	}
+
+	rx_packet.data_length = (uint16_t)((data_in[DATA_LENGTH_Pos] << 8U) | data_in[DATA_LENGTH_Pos + 1U]);
+
+	if( ( (rx_packet.process_type == SATCOM_PROCESS_TYPE_SET_ID) && (rx_packet.data_length == 0U) ) ||
+		( (rx_packet.process_type == SATCOM_PROCESS_TYPE_GET_ID) && (rx_packet.data_length != 0U) ) )
 	{
 		return SATCOM_PARSER_DATA_LEN_ERR;
 	}
 
-	if(satcom->data_length > 0U)
+	if(rx_packet.data_length > SATCOM_MAX_PAYLOAD_SIZE)
 	{
-		memcpy(satcom->payload, data_in + PAYLOAD_Pos, satcom->data_length);
+		return SATCOM_PARSER_DATA_LEN_ERR;
 	}
 
-	uint16_t crc_calc = crc_16((const unsigned char*)data_in, (size_t)(SATCOM_HEADER_SIZE + satcom->data_length));
-	uint16_t crc_pos  = (uint16_t)(SATCOM_HEADER_SIZE + satcom->data_length);
-	uint16_t crc_recv = (uint16_t)((*(data_in+crc_pos) << 8U) | *(data_in+crc_pos+1));
+	/*Toplam paket uzunlugu (header + payload + crc) tam olarak eslesmeli*/
+	if(len != (uint16_t)(SATCOM_HEADER_SIZE + rx_packet.data_length + SATCOM_CRC_SIZE))
+	{
+		return SATCOM_PARSER_DATA_LEN_ERR;
+	}
+
+	if(rx_packet.data_length > 0U)
+	{
+		memcpy(rx_packet.payload, &data_in[PAYLOAD_Pos], rx_packet.data_length);
+	}
+
+	crc_pos  = (uint16_t)(SATCOM_HEADER_SIZE + rx_packet.data_length);
+	crc_calc = crc_16((const unsigned char*)data_in, (size_t)crc_pos);
+	crc_recv = (uint16_t)((data_in[crc_pos] << 8U) | data_in[crc_pos + 1U]);
 
 	if(crc_calc != crc_recv)
 	{
 		return SATCOM_PARSER_CRC_ERR;
 	}
+	rx_packet.crc = crc_recv;
 
-	satcom->crc = crc_recv;
+	/*Paket tamamen dogrulandi -> caller'in struct'ina tek seferde depola*/
+	*satcom = rx_packet;
 
 	return SATCOM_PARSER_OK;
 }
